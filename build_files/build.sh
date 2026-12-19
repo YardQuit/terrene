@@ -886,32 +886,24 @@ rm -rf "${TEXLAB_TMP}"
 
 # --- facematch, the engine behind Tuatara's facematch package
 # --------------------------------------------------------------------------
-## An AppImage rather than an RPM or a tarball, but still one file that is a
-## program, so it goes where texlab's binary does: /usr/bin. It is installed
-## under the name "facematch" because that is what the Tuatara package's
+## From the Tuatara project, beside the package it serves. The RPM puts
+## "facematch" in /usr/bin, which is what the Tuatara package's
 ## *facematch-program* looks for on PATH by default, so the init file that
 ## /etc/skel ships for Tuatara needs no setting to find it.
 ##
-## Not pinned, unlike texlab. Both release files have fixed names,
-## facematch-x86_64.AppImage and SHA256SUMS, so they are fetched by tag
-## without the API. The tag comes from where GitHub's ".../releases/latest"
-## redirects to, which is not rate limited either. Each build takes the newest
-## release, the same way CSVDT's and Tuatara's blocks do. Resolving the tag
-## once, rather than fetching both files through "latest/download", keeps the
-## AppImage and the sums from coming from two different releases if one is
-## published mid-build. Both files come from the same release, so the check
-## guards against a damaged download and nothing more.
+## Not pinned, unlike texlab. The RPM's name carries its version
+## (facematch-1.3.1-1.x86_64.rpm), so the build reads it from the release's
+## SHA256SUMS, as CSVDT's block does. The tag comes from where GitHub's
+## ".../releases/latest" redirects to, which needs no API and is not rate
+## limited. Resolving it once, rather than fetching both files through
+## "latest/download", keeps the RPM and the sums from coming from two
+## different releases if one is published mid-build. Both files come from the
+## same release, so the check guards against a damaged download and nothing
+## more. Upstream publishes x86_64 and aarch64 RPMs.
 ##
-## Roughly 530 MB in the image, because the models are inside the AppImage.
-## That is more than Claude Code's 320 MB.
-##
-## Its runtime is the static one, so it needs fusermount rather than libfuse2
-## to mount itself when run by hand. Tuatara does not mount it at all: it
-## unpacks the AppImage into its own cache and runs it from there, in its
-## sandbox. Upstream publishes an x86_64 build only.
-[ "$(uname -m)" = "x86_64" ] || { echo "facematch: no published AppImage for $(uname -m)" >&2; exit 1; }
-
-FACEMATCH_RELEASES="https://github.com/YardQuit/facematch/releases"
+## Roughly 680 MB in the image: the two models, and a Python of its own with
+## OpenCV and ONNX Runtime. It compresses to 350 MB.
+FACEMATCH_RELEASES="https://github.com/Tuatara-Editor/tuatara-facematch/releases"
 FACEMATCH_URL="$(curl -fsSL --retry 3 --retry-all-errors --connect-timeout 15 \
     -o /dev/null -w '%{url_effective}' "${FACEMATCH_RELEASES}/latest")"
 case "${FACEMATCH_URL}" in
@@ -920,12 +912,14 @@ case "${FACEMATCH_URL}" in
 esac
 
 FACEMATCH_TMP="$(mktemp -d)"
-for f in SHA256SUMS facematch-x86_64.AppImage; do
-    curl -fL --retry 3 --retry-all-errors --connect-timeout 15 \
-        -o "${FACEMATCH_TMP}/${f}" "${FACEMATCH_RELEASES}/download/${FACEMATCH_TAG}/${f}"
-done
-(cd "${FACEMATCH_TMP}" && grep -F "  facematch-x86_64.AppImage" SHA256SUMS | sha256sum -c -)
-install -m 0755 "${FACEMATCH_TMP}/facematch-x86_64.AppImage" /usr/bin/facematch
+curl -fsSL --retry 3 --retry-all-errors --connect-timeout 15 \
+    -o "${FACEMATCH_TMP}/SHA256SUMS" "${FACEMATCH_RELEASES}/download/${FACEMATCH_TAG}/SHA256SUMS"
+FACEMATCH_RPM="$(awk -v re="[.]$(uname -m)[.]rpm$" '$2 ~ re {print $2; exit}' "${FACEMATCH_TMP}/SHA256SUMS")"
+[ -n "${FACEMATCH_RPM}" ] || { echo "facematch: no $(uname -m) RPM in release ${FACEMATCH_TAG}" >&2; exit 1; }
+curl -fL --retry 3 --retry-all-errors --connect-timeout 15 \
+    -o "${FACEMATCH_TMP}/${FACEMATCH_RPM}" "${FACEMATCH_RELEASES}/download/${FACEMATCH_TAG}/${FACEMATCH_RPM}"
+(cd "${FACEMATCH_TMP}" && grep -F "  ${FACEMATCH_RPM}" SHA256SUMS | sha256sum -c -)
+dnf -y install "${FACEMATCH_TMP}/${FACEMATCH_RPM}"
 rm -rf "${FACEMATCH_TMP}"
 # --------------------------------------------------------------------------
 
